@@ -1,14 +1,14 @@
 package handlers
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 
 	"task-api/internal/domain"
 	"task-api/internal/services"
+
+	"github.com/google/uuid"
 )
 
 type TaskHandler struct {
@@ -35,9 +35,8 @@ func (h *TaskHandler) GetAll(w http.ResponseWriter, r *http.Request) {
 
 func (h *TaskHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 
-	id, err := strconv.Atoi(r.PathValue("id"))
-
-	if err != nil || id <= 0 {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
 		http.Error(w, "Invalid task ID", http.StatusBadRequest)
 		return
 	}
@@ -78,9 +77,8 @@ func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 
-	id, err := strconv.Atoi(r.PathValue("id"))
-
-	if err != nil || id <= 0 {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
 		http.Error(w, "Invalid task ID", http.StatusBadRequest)
 		return
 	}
@@ -94,7 +92,7 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	task, err := h.service.Update(r.Context(), id, request)
 
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, services.ErrTaskNotFound) {
 		http.Error(w, "Task not found", http.StatusNotFound)
 		return
 	}
@@ -109,16 +107,15 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 func (h *TaskHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
-	id, err := strconv.Atoi(r.PathValue("id"))
-
-	if err != nil || id <= 0 {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
 		http.Error(w, "Invalid task ID", http.StatusBadRequest)
 		return
 	}
 
 	err = h.service.Delete(r.Context(), id)
 
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, services.ErrTaskNotFound) {
 		http.Error(w, "Task not found", http.StatusNotFound)
 		return
 	}

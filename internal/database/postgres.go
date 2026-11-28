@@ -2,15 +2,15 @@ package database
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"os"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jmoiron/sqlx"
 )
 
-func ConnectPostgres() (*sql.DB, error) {
+func ConnectPostgres() (*sqlx.DB, error) {
 	// Get the database connection string from environment variables
 	dbHost := os.Getenv("DB_HOST")
 	password := os.Getenv("DB_PASSWORD")
@@ -20,19 +20,14 @@ func ConnectPostgres() (*sql.DB, error) {
 
 	connStr := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=disable", dbHost, dbPort, dbUser, password, dbName)
 
-	db, err := sql.Open("pgx", connStr)
-	if err != nil {
-		return nil, err
-	}
-
 	ctx, cancel := context.WithTimeout(
 		context.Background(),
 		5*time.Second,
 	)
 	defer cancel()
 
-	if err := db.PingContext(ctx); err != nil {
-		db.Close()
+	db, err := sqlx.ConnectContext(ctx, "pgx", connStr)
+	if err != nil {
 		return nil, err
 	}
 

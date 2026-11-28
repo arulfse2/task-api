@@ -5,168 +5,81 @@ import (
 	"database/sql"
 
 	"task-api/internal/domain"
+
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 )
 
 type TaskRepository struct {
-	db *sql.DB
+	db *sqlx.DB
 }
 
-func NewTaskRepository(db *sql.DB) *TaskRepository {
+func NewTaskRepository(db *sqlx.DB) *TaskRepository {
 	return &TaskRepository{
 		db: db,
 	}
 }
 
-// GET ALL TASKS
-func (repo *TaskRepository) GetAll(
-	ctx context.Context,
-) ([]domain.Task, error) {
-
-	rows, err := repo.db.QueryContext(
-		ctx,
-		`SELECT id, title, description, completed, created_at
-         FROM tasks ORDER BY id`,
-	)
-
-	if err != nil {
-		return nil, err
-	}
-
-	defer rows.Close()
-
-	tasks := []domain.Task{}
-
-	for rows.Next() {
-
-		var task domain.Task
-
-		err := rows.Scan(
-			&task.ID,
-			&task.Title,
-			&task.Description,
-			&task.Completed,
-			&task.CreatedAt,
-		)
-
-		if err != nil {
-			return nil, err
-		}
-
-		tasks = append(tasks, task)
-	}
-
-	if err := rows.Err(); err != nil {
+func (repo *TaskRepository) GetAll(ctx context.Context) ([]domain.Task, error) {
+	tasks := make([]domain.Task, 0)
+	if err := repo.db.SelectContext(ctx, &tasks, `
+		SELECT id, title, COALESCE(description, '') AS description,
+			completed, created_at, updated_at
+		FROM tasks
+		ORDER BY id
+	`); err != nil {
 		return nil, err
 	}
 
 	return tasks, nil
 }
 
-// GET TASK BY ID
-func (repo *TaskRepository) GetByID(
-	ctx context.Context,
-	id int,
-) (*domain.Task, error) {
-
+func (repo *TaskRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Task, error) {
 	var task domain.Task
-
-	err := repo.db.QueryRowContext(
-		ctx,
-		`SELECT id, title, description, completed, created_at
-         FROM tasks WHERE id = $1`,
-		id,
-	).Scan(
-		&task.ID,
-		&task.Title,
-		&task.Description,
-		&task.Completed,
-		&task.CreatedAt,
-	)
-
-	if err != nil {
+	if err := repo.db.GetContext(ctx, &task, `
+		SELECT id, title, COALESCE(description, '') AS description,
+			completed, created_at, updated_at
+		FROM tasks
+		WHERE id = $1
+	`, id); err != nil {
 		return nil, err
 	}
 
 	return &task, nil
 }
 
-// CREATE TASK
-func (repo *TaskRepository) Create(
-	ctx context.Context,
-	task *domain.Task,
-) error {
-
-	return repo.db.QueryRowContext(
-		ctx,
-		`INSERT INTO tasks (title, description)
-         VALUES ($1, $2)
-         RETURNING id, completed, created_at`,
-		task.Title,
-		task.Description,
-	).Scan(
-		&task.ID,
+func (repo *TaskRepository) Create(ctx context.Context, task *domain.Task) error {
+	return repo.db.QueryRowxContext(ctx, `
+		INSERT INTO tasks (id, title, description)
+		VALUES ($1, $2, $3)
+		RETURNING completed, created_at, updated_at
+	`, task.ID, task.Title, task.Description).Scan(
 		&task.Completed,
 		&task.CreatedAt,
+		&task.UpdatedAt,
 	)
 }
 
-// UPDATE TASK
-func (repo *TaskRepository) Update(
-	ctx context.Context,
-	task *domain.Task,
-) error {
-
-	result, err := repo.db.ExecContext(
-		ctx,
-		`UPDATE tasks
-         SET title = $1, description = $2, completed = $3
-         WHERE id = $4`,
-		task.Title,
-		task.Description,
-		task.Completed,
-		task.ID,
-	)
-
-	if err != nil {
-		return err
-	}
-
-	count, err := result.RowsAffected()
-
-	if err != nil {
-		return err
-	}
-
-	if count == 0 {
-		return sql.ErrNoRows
-	}
-
-	return nil
+func (repo *TaskRepository) Update(ctx context.Context, task *domain.Task) error {
+	return repo.db.QueryRowxContext(ctx, `
+		UPDATE tasks
+		SET title = $1, description = $2, completed = $3,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE id = $4
+		RETURNING updated_at
+	`, task.Title, task.Description, task.Completed, task.ID).Scan(&task.UpdatedAt)
 }
 
-// DELETE TASK
-func (repo *TaskRepository) Delete(
-	ctx context.Context,
-	id int,
-) error {
-
-	result, err := repo.db.ExecContext(
-		ctx,
-		`DELETE FROM tasks WHERE id = $1`,
-		id,
-	)
-
+func (repo *TaskRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	result, err := repo.db.ExecContext(ctx, `DELETE FROM tasks WHERE id = $1`, id)
 	if err != nil {
 		return err
 	}
-
-	count, err := result.RowsAffected()
-
+	rowsAffected, err := result.RowsAffected()
 	if err != nil {
 		return err
 	}
-
-	if count == 0 {
+	if rowsAffected == 0 {
 		return sql.ErrNoRows
 	}
 

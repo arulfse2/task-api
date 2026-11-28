@@ -2,20 +2,23 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 
 	"task-api/internal/domain"
+
+	"github.com/google/uuid"
 )
 
 var ErrTaskNotFound = errors.New("task not found")
 
 type TaskRepository interface {
 	GetAll(ctx context.Context) ([]domain.Task, error)
-	GetByID(ctx context.Context, id int) (*domain.Task, error)
+	GetByID(ctx context.Context, id uuid.UUID) (*domain.Task, error)
 	Create(ctx context.Context, task *domain.Task) error
 	Update(ctx context.Context, task *domain.Task) error
-	Delete(ctx context.Context, id int) error
+	Delete(ctx context.Context, id uuid.UUID) error
 }
 
 type TaskService struct {
@@ -37,13 +40,16 @@ func (s *TaskService) GetAll(
 
 func (s *TaskService) GetByID(
 	ctx context.Context,
-	id int,
+	id uuid.UUID,
 ) (*domain.Task, error) {
 
 	task, err := s.repository.GetByID(ctx, id)
 
 	if errors.Is(err, ErrTaskNotFound) {
 		return nil, err
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTaskNotFound
 	}
 
 	if err != nil {
@@ -69,6 +75,7 @@ func (s *TaskService) Create(
 	}
 
 	task := &domain.Task{
+		ID:          uuid.New(),
 		Title:       title,
 		Description: strings.TrimSpace(request.Description),
 		Completed:   false,
@@ -85,7 +92,7 @@ func (s *TaskService) Create(
 
 func (s *TaskService) Update(
 	ctx context.Context,
-	id int,
+	id uuid.UUID,
 	request domain.UpdateTaskRequest,
 ) (*domain.Task, error) {
 
@@ -122,6 +129,9 @@ func (s *TaskService) Update(
 
 	err := s.repository.Update(ctx, task)
 
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTaskNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -131,8 +141,12 @@ func (s *TaskService) Update(
 
 func (s *TaskService) Delete(
 	ctx context.Context,
-	id int,
+	id uuid.UUID,
 ) error {
 
-	return s.repository.Delete(ctx, id)
+	err := s.repository.Delete(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrTaskNotFound
+	}
+	return err
 }
